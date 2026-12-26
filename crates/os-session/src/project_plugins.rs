@@ -258,13 +258,35 @@ fn same_file(a: &std::path::Path, b: &str) -> bool {
     a.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(b))
 }
 
-/// The plugin of `list` a wrapped plugin names: the same format and class id, else the same file and name, else the
-/// same format and name, else the same name (a copy in another format, which does not get the saved state:
+/// Converts a 32-hex-char VST3 class id between Windows COM mixed-endian GUID byte order
+/// (as FL Studio on Windows writes in wrapper record 0x34) and Steinberg big-endian FUID order.
+fn com_guid_swap(hex: &str) -> Option<String> {
+    if hex.len() != 32 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let mut out = String::with_capacity(32);
+    for (s, e) in [(6, 8), (4, 6), (2, 4), (0, 2), (10, 12), (8, 10), (14, 16), (12, 14), (16, 32)] {
+        out.push_str(&hex[s..e]);
+    }
+    Some(out)
+}
+
+/// The plugin of `list` a wrapped plugin names: the same format and class id (preferring the exact file, e.g. the
+/// saved WaveShell version, and accepting Windows COM GUID byte order for VST3), else the same file and name, else
+/// the same format and name, else the same name (a copy in another format, which does not get the saved state:
 /// [`switched_format`]).
 pub fn find(list: &[Available], r: &PluginRef) -> Option<usize> {
     let format = Format::parse(&r.format);
-    let tests: [&dyn Fn(&Descriptor) -> bool; 4] = [
-        &|d| !r.id.is_empty() && Some(d.format) == format && crate::plugins::same_uid(&d.id, &r.id),
+    let swapped = (format == Some(Format::Vst3)).then(|| com_guid_swap(&r.id)).flatten();
+    let same_id = |d: &Descriptor| {
+        !r.id.is_empty()
+            && Some(d.format) == format
+            && (crate::plugins::same_uid(&d.id, &r.id)
+                || swapped.as_deref().is_some_and(|s| crate::plugins::same_uid(&d.id, s)))
+    };
+    let tests: [&dyn Fn(&Descriptor) -> bool; 5] = [
+        &|d| same_id(d) && !r.path.is_empty() && same_file(&d.path, &r.path),
+        &|d| same_id(d),
         &|d| !r.path.is_empty() && same_file(&d.path, &r.path) && d.name == r.name,
         &|d| Some(d.format) == format && d.name == r.name,
         &|d| d.name == r.name,

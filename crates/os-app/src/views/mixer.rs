@@ -692,6 +692,22 @@ fn strip(ui: &mut Ui, s: &State, n: u16, left: f32, bottom: f32, f: &FrameInfo, 
         let ink = ui.hover_ink(hov, arm, ui.t.tx(0xd8e0e6), ui.t.tx(0xffffff));
         ui.c.fill_circle(sx, by - 100.0, 2.6, ink);
     }
+    // Master FX enable/bypass bulb (event 236 flag 0x04, `slots_enabled`) below Arm.
+    let fx_on = track.is_some_and(|m| m.slots_enabled);
+    let fx_r = Rect::new(sx - 7.0, by - 89.0, 14.0, 14.0);
+    let fx_hint = if fx_on { "Disable all effect slots" } else { "Enable all effect slots" };
+    let fx_hov = ui.hit(fx_r, Action::Mix(MHit::Slots(n)), fx_hint);
+    let fx_c = if fx_on {
+        if fx_hov { ui.t.h(0xffe066) } else { ui.t.h(0xf3b234) }
+    } else if fx_hov {
+        ui.t.tx(0x9aa1a5)
+    } else {
+        ui.t.s(0x4d5357)
+    };
+    ui.c.fill_circle(sx, by - 82.0, 3.8, fx_c);
+    if fx_on {
+        ui.c.stroke_circle(sx, by - 82.0, 5.2, 1.0, ui.t.h(0x7a5912));
+    }
 
     // Routing (spec: ui/mixer.md §5): the current track's green ⬇ (its cables are drawn over all strips: `cables`),
     // a send knob where the current track sends, else the ▲ "route to this track" button; an orange "^" marks tracks that receive a route.
@@ -805,9 +821,22 @@ fn slot_panel(ui: &mut Ui, s: &State, r: Rect) {
         None if n == 0 => "Mixer - Master".into(),
         None => format!("Mixer - Bus {n}"),
     };
+    let fx_on = track.is_some_and(|m| m.slots_enabled);
     ui.c.fill_rect(Rect::new(r.x, r.y, r.w, 23.0), t.window_title);
-    ui.c.text_clip(Font::new(17), r.x + 1.0, r.y + 2.0, r.w - 70.0, ui.t.tx(0xd4dade), &title);
+    ui.c.text_clip(Font::new(17), r.x + 1.0, r.y + 2.0, r.w - 94.0, ui.t.tx(0xd4dade), &title);
     ui.hit(Rect::new(r.x, r.y, r.w, 23.0), Action::WinDrag(Win::Mixer), "Drag to move");
+    let fx_pill = Rect::new(r.right() - 88.0, r.y + 4.0, 26.0, 15.0);
+    let fx_hov = ui.hit(fx_pill, Action::Mix(MHit::Slots(n)), if fx_on { "Disable all effect slots" } else { "Enable all effect slots" });
+    let fx_bg = if fx_on {
+        if fx_hov { ui.t.h(0xffe066) } else { ui.t.h(0xf3b234) }
+    } else if fx_hov {
+        ui.t.s(0x5a6266)
+    } else {
+        ui.t.s(0x3a3e41)
+    };
+    let fx_fg = if fx_on { ui.t.s(0x16181a) } else { ui.t.tx(0xb7c3ca) };
+    ui.c.fill_rrect(fx_pill, 3.0, fx_bg);
+    ui.c.text_center(Font::new(10).bold(), fx_pill, fx_fg, "FX");
     window_buttons(ui, Win::Mixer, r.right() - 58.0, r.y, ui.t.tx(0xd4dade), ui.t.tx(0xffffff));
     if r.h < 2.0 * TITLE_H {
         return;

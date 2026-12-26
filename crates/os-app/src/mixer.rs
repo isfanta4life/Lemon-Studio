@@ -116,6 +116,8 @@ pub enum MHit {
     Output,
     /// A strip's disk-record button: arms / disarms the track.
     Arm(u16),
+    /// Enables / bypasses all 10 effect slots of the track (`slots_enabled`, event 236 flag 0x04).
+    Slots(u16),
     /// A strip's track latency clock (selects; right click: the latency menu), and the current track's input clock and
     /// track latency combo in the right panel (spec: audio/track-io.md §2.6).
     Latency(u16),
@@ -618,6 +620,16 @@ pub fn hit(app: &mut App, h: MHit) -> Option<String> {
             let on = !track(&s.session, n)?.armed;
             app.arm_tracks(&[n], on)
         }
+        MHit::Slots(n) => {
+            select(s, n, ctrl);
+            track_ids(s);
+            let on = !track(&s.session, n)?.slots_enabled;
+            let mut c = Command::set_track(id_of(s, n)?);
+            if let Command::SetTrack { effects_enabled, .. } = &mut c {
+                *effects_enabled = Some(on);
+            }
+            apply(s, "Mixer track effects", vec![c])
+        }
         MHit::Latency(n) => {
             select(s, n, ctrl);
             None
@@ -815,7 +827,7 @@ pub fn right(app: &mut App, h: MHit) -> bool {
                 }
             }
         }
-        MHit::Polarity(n) | MHit::Swap(n) => select(s, n, false),
+        MHit::Polarity(n) | MHit::Swap(n) | MHit::Slots(n) => select(s, n, false),
         MHit::Latency(n) => {
             select(s, n, false);
             s.playlist.popup = Some(latency_menu(&s.session, n, false, at.0, at.1));

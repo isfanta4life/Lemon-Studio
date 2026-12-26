@@ -461,14 +461,16 @@ pub fn sync_wrapped(ses: &mut crate::session::Session) {
     use crate::plugins::fx_key;
     let mut added = (false, false);
     let (mut missing, mut switched) = (Vec::new(), Vec::new());
+    let mut tried = false;
     for row in 0..ses.project.channels.len() {
         if ses.hosted_rows.contains(&row) || ses.plugins.wrap_failed.contains(&row) {
             continue;
         }
         let Some(r) = wrapped_channel(&ses.project.channels[row]) else { continue };
-        if ses.plugins.past_deadline() {
+        if tried && ses.plugins.past_deadline() {
             break;
         }
+        tried = true;
         let made = find(&ses.plugins.available, &r).map(|i| {
             let other = switched_format(&ses.plugins.available[i].desc, &r);
             let state = other.is_none().then_some(r.state.as_slice());
@@ -497,18 +499,31 @@ pub fn sync_wrapped(ses: &mut crate::session::Session) {
             }
         }
     }
-    let slots: Vec<(u16, u8, PluginRef)> = ses.project
-        .mixer
-        .iter()
-        .flat_map(|m| m.slots.iter().enumerate().filter_map(move |(k, s)| Some((m.index, k as u8, s.as_ref()?))))
-        // Hosted and failed slots first: decoding a slot copies its whole saved state, and this runs every tick.
-        .filter(|&(t, k, _)| !ses.plugins.hosted.contains_key(&fx_key(t, k)) && !ses.plugins.wrap_failed.contains(&fx_key(t, k)))
-        .filter_map(|(t, k, s)| Some((t, k, wrapped_slot(s)?)))
-        .collect();
-    for (t, k, r) in slots {
-        if ses.plugins.past_deadline() {
+    let mut slot_keys: Vec<(u16, u8)> = Vec::new();
+    for m in &ses.project.mixer {
+        for (k, s) in m.slots.iter().enumerate() {
+            if let Some(s) = s.as_ref() {
+                let key = fx_key(m.index, k as u8);
+                if s.name == WRAPPER && !ses.plugins.hosted.contains_key(&key) && !ses.plugins.wrap_failed.contains(&key) {
+                    slot_keys.push((m.index, k as u8));
+                }
+            }
+        }
+    }
+    for (t, k) in slot_keys {
+        if tried && ses.plugins.past_deadline() {
             break;
         }
+        // Decode one slot at a time so large .lemon projects never exceed HOST_BUDGET before making progress.
+        let Some(r) = ses.project
+            .mixer
+            .iter()
+            .find(|m| m.index == t)
+            .and_then(|m| wrapped_slot(m.slots.get(usize::from(k))?.as_ref()?))
+        else {
+            continue;
+        };
+        tried = true;
         let made = find(&ses.plugins.effects, &r).map(|i| {
             let other = switched_format(&ses.plugins.effects[i].desc, &r);
             let state = other.is_none().then_some(r.state.as_slice());

@@ -472,6 +472,11 @@ pub fn load_file(path: &Path, format: os_host::Format) -> Result<Arc<dyn Library
 pub fn native_files() -> Vec<PathBuf> {
     #[cfg(feature = "fl-native")]
     if crate::native::enabled() {
+        if !cfg!(any(test, feature = "test-util")) {
+            if let Some(dir) = crate::settings_file::SettingsStore::user().get("native_fl_dir").map(PathBuf::from) {
+                return os_native::dll_files_in(&dir);
+            }
+        }
         return os_native::dll_files();
     }
     Vec::new()

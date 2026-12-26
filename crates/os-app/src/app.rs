@@ -1649,7 +1649,21 @@ impl App {
                 menu_open: None,
                 menu_sub: None,
                 lane_menu: false,
-                settings: views::settings::SettingsUi { native: os_session::native::settings_shown(), ..Default::default() },
+                settings: views::settings::SettingsUi {
+                    native: {
+                        if !cfg!(any(test, feature = "test-util")) {
+                            let st = crate::settings_file::SettingsStore::user();
+                            if std::env::var_os("OPENSTUDIO_NATIVE").is_none() && st.flag("native_host", false) {
+                                os_session::native::set_enabled(true);
+                            }
+                            if std::env::var_os("OPENSTUDIO_NATIVE_FIRST").is_none() && st.flag("native_first", false) {
+                                os_session::native::set_prefer_native(true);
+                            }
+                        }
+                        cfg!(feature = "fl-native") || os_session::native::settings_shown()
+                    },
+                    ..Default::default()
+                },
                 fl_text: saved_fl_text(),
                 theme_base: saved_fl_text(),
                 playlist_scroll: (0.0, 0.0),
@@ -5621,6 +5635,9 @@ impl App {
             SAct::Check(k) if k == views::settings::NATIVE_HOST_CHECK => {
                 let on = !os_session::native::enabled();
                 os_session::native::set_enabled(on);
+                if !cfg!(any(test, feature = "test-util")) {
+                    crate::settings_file::SettingsStore::user().set_flag("native_host", on);
+                }
                 self.start_scan(crate::plugin_db::Mode::Changed);
                 self.state.message = Some(if on { "Experimental native plugin host on: looking for native plugins".into() } else { "Experimental native plugin host off".into() });
                 // The hidden preference applies again (or stops applying) with the host.
@@ -5632,6 +5649,9 @@ impl App {
             SAct::Check(k) if k == views::settings::NATIVE_FIRST_CHECK => {
                 let on = !os_session::native::prefer_native();
                 os_session::native::set_prefer_native(on);
+                if !cfg!(any(test, feature = "test-util")) {
+                    crate::settings_file::SettingsStore::user().set_flag("native_first", on);
+                }
                 let n = self.swap_builtin_overrides();
                 self.state.message = Some(match (on, n) {
                     (true, 0) => "Opened projects play their own native plugins, not the Lemon recreations".into(),
@@ -6355,7 +6375,7 @@ impl App {
             Action::Mix(MHit::SlotName(i)) => crate::edit::mixer::slot_name(&self.state.session, self.state.selected_mixer, *i).is_some(),
             Action::Mix(h) => matches!(
                 h,
-                MHit::Led(_) | MHit::Polarity(_) | MHit::Swap(_) | MHit::Route(_) | MHit::Unroute(_) | MHit::Add | MHit::AddAfter | MHit::SlotLed(_)
+                MHit::Led(_) | MHit::Polarity(_) | MHit::Swap(_) | MHit::Slots(_) | MHit::Route(_) | MHit::Unroute(_) | MHit::Add | MHit::AddAfter | MHit::SlotLed(_)
             ),
             Action::Dlg(h) => matches!(
                 h,
@@ -7894,7 +7914,7 @@ impl App {
         if shift && dy + dx != 0.0 {
             use crate::mixer::MHit;
             let track = match area {
-                Some(Action::Fader(t) | Action::Mix(MHit::Strip(t) | MHit::Led(t) | MHit::Polarity(t) | MHit::Swap(t) | MHit::Arm(t) | MHit::Latency(t))) => Some(t),
+                Some(Action::Fader(t) | Action::Mix(MHit::Strip(t) | MHit::Led(t) | MHit::Polarity(t) | MHit::Swap(t) | MHit::Arm(t) | MHit::Slots(t) | MHit::Latency(t))) => Some(t),
                 _ => None,
             };
             if let Some(t) = track {

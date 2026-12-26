@@ -367,6 +367,7 @@ pub fn host_native(ses: &mut crate::session::Session, scanning: bool) {
             continue;
         };
         if !ses.plugins.instrument_ready(i) {
+            ses.plugins.host_more = true;
             continue;
         }
         match ses.plugins.create_with(row, i, state.as_deref().filter(|s| !s.is_empty())) {
@@ -408,6 +409,7 @@ pub fn host_native(ses: &mut crate::session::Session, scanning: bool) {
             continue;
         };
         if !ses.plugins.effect_ready(i) {
+            ses.plugins.host_more = true;
             continue;
         }
         match ses.plugins.create_effect(t, k, i, (!state.is_empty()).then_some(state.as_slice())) {

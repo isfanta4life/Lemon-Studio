@@ -895,17 +895,27 @@ impl Plugin {
             eprintln!("[os-vst3] {} restart flags {flags:#x}", self.desc.name);
         }
         let wanted = self.wanted_rate.swap(0, Ordering::AcqRel);
-        if flags & (RELOAD_COMPONENT | IO_CHANGED | LATENCY_CHANGED) != 0 {
+        if flags & (RELOAD_COMPONENT | IO_CHANGED) != 0 {
             let r = if wanted != 0 { wanted } else { self.rate };
             self.deactivate();
-            if flags & (RELOAD_COMPONENT | IO_CHANGED) != 0 {
-                self.setup_buses();
-            }
+            self.setup_buses();
             if r != 0 {
                 self.activate(r);
             }
         } else if wanted != 0 && wanted != self.rate {
             self.activate(wanted);
+        } else if flags & LATENCY_CHANGED != 0 && self.rate != 0 {
+            unsafe {
+                self.latency = self.processor.get_latency_samples();
+                self.tail = self.processor.get_tail_samples();
+            }
+            self.ledger.set_tail(match self.tail {
+                0 | INFINITE_TAIL => None,
+                t => Some(f64::from(t) / f64::from(self.rate)),
+            });
+            if debug() {
+                eprintln!("[os-vst3] {} latency updated to {} (tail {})", self.desc.name, self.latency, self.tail);
+            }
         }
         if flags & (RELOAD_COMPONENT | PARAM_TITLES_CHANGED) != 0 {
             self.refresh_param_ids();
